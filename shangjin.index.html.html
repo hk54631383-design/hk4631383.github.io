@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>坐标赏金 v2.4 · 实时地理悬赏与实拍协作</title>
+  <!-- 引入 Supabase 官方 JS SDK -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-border: #334155;
+      --primary: #f59e0b;
+      --primary-hover: #d97706;
+      --accent: #10b981;
+      --danger: #ef4444;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+    body { background: var(--bg); color: var(--text); padding-bottom: 80px; }
+    
+    /* 顶部栏 */
+    header {
+      background: rgba(15, 23, 42, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--card-border);
+      padding: 14px 18px;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; }
+    .brand span.badge {
+      background: rgba(16, 185, 129, 0.15);
+      color: var(--accent);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+    .sync-status { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); display: inline-block; }
+    .dot.loading { background: var(--primary); animation: pulse 1s infinite; }
+    .dot.error { background: var(--danger); }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+    .container { max-width: 680px; margin: 0 auto; padding: 16px; }
+
+    /* 状态概览卡片 */
+    .stats-bar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    .stat-box {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 12px;
+      text-align: center;
+    }
+    .stat-num { font-size: 18px; font-weight: 700; color: var(--primary); }
+    .stat-label { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+    /* 标签页切换 */
+    .tabs {
+      display: flex;
+      background: var(--card);
+      border-radius: 12px;
+      padding: 4px;
+      margin-bottom: 18px;
+      border: 1px solid var(--card-border);
+    }
+    .tab-btn {
+      flex: 1;
+      padding: 10px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 14px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .tab-btn.active { background: var(--primary); color: #0f172a; }
+
+    /* 表单卡片 */
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .form-group { margin-bottom: 14px; }
+    label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+    input, select, textarea {
+      width: 100%;
+      background: #0f172a;
+      border: 1px solid var(--card-border);
+      color: var(--text);
+      padding: 11px 12px;
+      border-radius: 10px;
+      font-size: 14px;
+      outline: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--primary); }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+    .btn {
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+    .btn-primary { background: var(--primary); color: #0f172a; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-outline {
+      background: transparent;
+      border: 1px solid var(--card-border);
+      color: var(--text);
+      padding: 8px 12px;
+      font-size: 13px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .btn-accept {
+      background: var(--accent);
+      color: #06281e;
+      padding: 8px 14px;
+      border: none;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .btn-done {
+      background: #334155;
+      color: #cbd5e1;
+      padding: 8px 14px;
+      border: none;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+
+    /* 任务列表项 */
+    .task-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .task-title { font-size: 16px; font-weight: 700; line-height: 1.4; }
+    .task-reward { font-size: 18px; font-weight: 800; color: var(--primary); white-space: nowrap; }
+    .task-meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; font-size: 12px; color: var(--muted); }
+    .tag {
+      background: #0f172a;
+      border: 1px solid var(--card-border);
+      padding: 3px 8px;
+      border-radius: 6px;
+    }
+    .task-req { font-size: 13px; color: #cbd5e1; background: rgba(15, 23, 42, 0.6); padding: 10px; border-radius: 8px; margin-bottom: 12px; }
+    .task-footer { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--card-border); padding-top: 10px; font-size: 12px; color: var(--muted); }
+
+    /* 提示框 */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1e293b;
+      border: 1px solid var(--primary);
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      z-index: 999;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+      display: none;
+    }
+    .filter-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; font-size: 13px; color: var(--muted); }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    📍 坐标赏金 <span class="badge">v2.4 云端同步</span>
+  </div>
+  <div class="sync-status" id="syncStatus">
+    <span class="dot loading" id="syncDot"></span>
+    <span id="syncText">连接云端中...</span>
+  </div>
+</header>
+
+<div class="container">
+  <!-- 顶部统计 -->
+  <div class="stats-bar">
+    <div class="stat-box">
+      <div class="stat-num" id="statTotal">0</div>
+      <div class="stat-label">云端总悬赏</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-num" id="statOpen">0</div>
+      <div class="stat-label">待接单任务</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-num" id="statEscrow">¥0</div>
+      <div class="stat-label">模拟托管赏金</div>
+    </div>
+  </div>
+
+  <!-- 切换栏 -->
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('hall')">🎯 赏金大厅（实时）</button>
+    <button class="tab-btn" onclick="switchTab('post')">➕ 发布新坐标悬赏</button>
+  </div>
+
+  <!-- 面板 1：赏金大厅 -->
+  <div id="panel-hall" class="panel active">
+    <div class="filter-bar">
+      <span id="gpsInfo">📡 定位状态：未获取（显示全部云端任务）</span>
+      <div style="display:flex; gap:6px;">
+        <button class="btn-outline" onclick="getUserLocation()">📍 定位围栏过滤</button>
+        <button class="btn-outline" onclick="loadTasks()">🔄 刷新</button>
+      </div>
+    </div>
+    <div id="taskList"></div>
+  </div>
+
+  <!-- 面板 2：发布任务 -->
+  <div id="panel-post" class="panel">
+    <div class="card">
+      <div class="form-group">
+        <label>任务标题 *</label>
+        <input type="text" id="tTitle" placeholder="例如：帮拍维多利亚港当前实时天气与人流" />
+      </div>
+      <div class="row-2">
+        <div class="form-group">
+          <label>任务类型</label>
+          <select id="tType">
+            <option value="原相机实拍">📷 原相机实拍</option>
+            <option value="现场核验">🔍 现场核验/营业状态</option>
+            <option value="本地跑腿">🏃 本地跑腿代办</option>
+            <option value="其他协作">🤝 其他坐标协作</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>悬赏金额 (¥ / HK$) *</label>
+          <input type="number" id="tReward" placeholder="例如：30" min="1" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>目标地点名称 *</label>
+        <input type="text" id="tLocation" placeholder="例如：香港尖沙咀天星码头 / 深圳福田CBD" />
+      </div>
+      <div class="row-2">
+        <div class="form-group">
+          <label>目标纬度 (Lat)</label>
+          <input type="number" id="tLat" step="any" value="22.2932" />
+        </div>
+        <div class="form-group">
+          <label>目标经度 (Lng)</label>
+          <input type="number" id="tLng" step="any" value="114.1699" />
+        </div>
+      </div>
+      <div style="margin-bottom: 14px;">
+        <button type="button" class="btn-outline" onclick="fillCurrentGPS()">📌 自动填入我当前手机/电脑坐标</button>
+      </div>
+      <div class="form-group">
+        <label>地理围栏有效半径（公里，超出隐藏）</label>
+        <input type="number" id="tRadius" step="0.5" value="3.0" min="0.2" />
+      </div>
+      <div class="form-group">
+        <label>具体验收要求（仅支持原相机横屏/实时拍摄）</label>
+        <textarea id="tReq" rows="3" placeholder="说明需要拍到的关键细节、角度或时间要求..."></textarea>
+      </div>
+      <button class="btn btn-primary" id="submitBtn" onclick="publishTask()">🚀 确认托管并发布到云端</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  // 1. 初始化 Supabase 云端连接
+  const SUPABASE_URL = 'https://yvlfcmuwxribhdzhytwc.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_55slnVnwXP5FlG33zIV3Iw_l3ZXNOh8';
+  const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  let userCoords = null;
+  let filterByFence = false;
+
+  // 敏感禁区关键词风控拦截
+  const FORBIDDEN_WORDS = ['军事', '军区', '基地', '哨所', '监控盲区', '偷拍', '隐私', '身份证', '银行卡', '跟踪', '非法'];
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.style.display = 'block';
+    setTimeout(() => { t.style.display = 'none'; }, 3000);
+  }
+
+  function setSyncState(state, text) {
+    const dot = document.getElementById('syncDot');
+    const label = document.getElementById('syncText');
+    dot.className = 'dot ' + state;
+    label.textContent = text;
+  }
+
+  function switchTab(tab) {
+    document.querySelectorAll('.tab-btn').forEach((b, i) => {
+      b.classList.toggle('active', (tab === 'hall' && i === 0) || (tab === 'post' && i === 1));
+    });
+    document.getElementById('panel-hall').classList.toggle('active', tab === 'hall');
+    document.getElementById('panel-post').classList.toggle('active', tab === 'post');
+  }
+
+  // 计算两点间球面距离（公里）
+  function getDistanceKm(lat1, lon1, lat2, lon2) {
+    const R = 6371;
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLon = (lon2 - lon1) * Math.PI / 180;
+    const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+              Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+              Math.sin(dLon/2) * Math.sin(dLon/2);
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  // 获取用户当前定位
+  function getUserLocation() {
+    if (!navigator.geolocation) {
+      showToast('当前浏览器不支持地理定位');
+      return;
+    }
+    showToast('正在获取当前定位...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        userCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        filterByFence = true;
+        document.getElementById('gpsInfo').textContent = `📡 已定位 (${userCoords.lat.toFixed(4)}, ${userCoords.lng.toFixed(4)}) · 围栏过滤中`;
+        loadTasks();
+        showToast('已开启地理围栏过滤，仅显示你所在范围内的任务');
+      },
+      (err) => {
+        showToast('定位未授权或失败，继续显示全部任务');
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  }
+
+  // 发单时自动填入当前坐标
+  function fillCurrentGPS() {
+    if (!navigator.geolocation) {
+      showToast('当前设备不支持定位');
+      return;
+    }
+    showToast('正在读取当前坐标...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        document.getElementById('tLat').value = pos.coords.latitude.toFixed(6);
+        document.getElementById('tLng').value = pos.coords.longitude.toFixed(6);
+        showToast('已填入当前精确坐标');
+      },
+      () => showToast('获取定位失败，请手动输入或允许浏览器定位权限')
+    );
+  }
+
+  // 2. 从 Supabase 云端加载所有任务
+  async function loadTasks() {
+    setSyncState('loading', '同步云端数据...');
+    const { data, error } = await db
+      .from('tasks')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.error(error);
+      setSyncState('error', '云端连接异常');
+      showToast('读取云端任务失败：' + error.message);
+      return;
+    }
+
+    setSyncState('', '云端已同步');
+
+    // 更新顶部统计
+    const total = data.length;
+    const openTasks = data.filter(t => t.status === 'open');
+    const escrowSum = openTasks.reduce((sum, t) => sum + Number(t.reward || 0), 0);
+    document.getElementById('statTotal').textContent = total;
+    document.getElementById('statOpen').textContent = openTasks.length;
+    document.getElementById('statEscrow').textContent = '¥' + escrowSum;
+
+    // 围栏过滤
+    let displayList = data;
+    if (filterByFence && userCoords) {
+      displayList = data.filter(t => {
+        const dist = getDistanceKm(userCoords.lat, userCoords.lng, t.lat, t.lng);
+        return dist <= Number(t.radius_km || 3);
+      });
+    }
+
+    const listEl = document.getElementById('taskList');
+    if (displayList.length === 0) {
+      listEl.innerHTML = `<div class="card" style="text-align:center; color:var(--muted); padding:32px 16px;">
+        暂无符合条件的云端悬赏任务<br><span style="font-size:12px;">点击上方「发布新坐标悬赏」创建第一条云端任务吧！</span>
+      </div>`;
+      return;
+    }
+
+    listEl.innerHTML = displayList.map(t => {
+      let distBadge = '';
+      if (userCoords) {
+        const d = getDistanceKm(userCoords.lat, userCoords.lng, t.lat, t.lng).toFixed(2);
+        distBadge = `<span class="tag">📏 距你 ${d} km</span>`;
+      }
+      const timeStr = new Date(t.created_at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+      const actionBtn = t.status === 'open'
+        ? `<button class="btn-accept" onclick="acceptTask(${t.id})">⚡ 立即抢单</button>`
+        : `<button class="btn-done" disabled>✅ 已被猎人接单</button>`;
+
+      return `
+        <div class="card">
+          <div class="task-header">
+            <div class="task-title">${escapeHtml(t.title)}</div>
+            <div class="task-reward">¥${Number(t.reward).toFixed(0)}</div>
+          </div>
+          <div class="task-meta">
+            <span class="tag">🏷️ ${escapeHtml(t.task_type || '随手拍')}</span>
+            <span class="tag">📍 ${escapeHtml(t.location_name)}</span>
+            <span class="tag">⭕ 围栏 ${t.radius_km} km</span>
+            ${distBadge}
+          </div>
+          ${t.requirement ? `<div class="task-req">📋 验收要求：${escapeHtml(t.requirement)}</div>` : ''}
+          <div class="task-footer">
+            <span>发布于 ${timeStr} · 编号 #${t.id}</span>
+            ${actionBtn}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // 3. 发布新任务到 Supabase 云端
+  async function publishTask() {
+    const title = document.getElementById('tTitle').value.trim();
+    const task_type = document.getElementById('tType').value;
+    const reward = parseFloat(document.getElementById('tReward').value);
+    const location_name = document.getElementById('tLocation').value.trim();
+    const lat = parseFloat(document.getElementById('tLat').value);
+    const lng = parseFloat(document.getElementById('tLng').value);
+    const radius_km = parseFloat(document.getElementById('tRadius').value) || 1.5;
+    const requirement = document.getElementById('tReq').value.trim();
+
+    if (!title || !location_name || isNaN(reward) || reward <= 0) {
+      showToast('请完整填写任务标题、地点和有效赏金金额');
+      return;
+    }
+
+    // 安全风控词检测
+    const combinedText = `${title} ${location_name} ${requirement}`;
+    const hitWord = FORBIDDEN_WORDS.find(w => combinedText.includes(w));
+    if (hitWord) {
+      showToast(`⚠️ 触发安全合规拦截：内容包含敏感词「${hitWord}」`);
+      return;
+    }
+
+    const btn = document.getElementById('submitBtn');
+    btn.disabled = true;
+    btn.textContent = '正在写入云端数据库...';
+
+    const { error } = await db.from('tasks').insert([{
+      title,
+      location_name,
+      lat: isNaN(lat) ? 22.2932 : lat,
+      lng: isNaN(lng) ? 114.1699 : lng,
+      radius_km,
+      reward,
+      task_type,
+      requirement,
+      status: 'open'
+    }]);
+
+    btn.disabled = false;
+    btn.textContent = '🚀 确认托管并发布到云端';
+
+    if (error) {
+      console.error(error);
+      showToast('发布失败：' + error.message);
+      return;
+    }
+
+    // 清空表单并切回大厅刷新
+    document.getElementById('tTitle').value = '';
+    document.getElementById('tReward').value = '';
+    document.getElementById('tLocation').value = '';
+    document.getElementById('tReq').value = '';
+    showToast('🎉 发布成功！任务已永久存入云端数据库');
+    switchTab('hall');
+    loadTasks();
+  }
+
+  // 4. 猎人接单（实时更新云端状态）
+  async function acceptTask(taskId) {
+    setSyncState('loading', '正在锁定订单...');
+    const { error } = await db
+      .from('tasks')
+      .update({ status: 'accepted' })
+      .eq('id', taskId)
+      .eq('status', 'open'); // 防止两人同时抢同一单
+
+    if (error) {
+      showToast('抢单失败：' + error.message);
+      loadTasks();
+      return;
+    }
+
+    showToast('⚡ 抢单成功！订单状态已同步至云端');
+    loadTasks();
+  }
+
+  function escapeHtml(str) {
+    if (!str) return '';
+    return str.replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+  }
+
+  // 页面加载时自动从云端拉取任务
+  window.addEventListener('DOMContentLoaded', loadTasks);
+</script>
+</body>
+</html>
