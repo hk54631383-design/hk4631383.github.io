@@ -660,5 +660,102 @@
     refreshCurrentLocation();
     loadTasks();
   </script>
+<script>
+(function () {
+  if (window.__shangjinTaskClickFixInstalled) return;
+  window.__shangjinTaskClickFixInstalled = true;
+
+  function findDetailModal() {
+    const candidates = Array.from(document.querySelectorAll('div, section, aside, dialog'));
+    return candidates.find((el) => {
+      if (el.id === 'task-list' || el.classList.contains('task-card')) return false;
+      const key = ((el.id || '') + ' ' + (typeof el.className === 'string' ? el.className : '')).toLowerCase();
+      const style = getComputedStyle(el);
+      const isOverlay = style.position === 'fixed' || style.position === 'absolute' || el.tagName === 'DIALOG';
+      return isOverlay && (
+        key.includes('modal') ||
+        key.includes('detail') ||
+        key.includes('drawer') ||
+        key.includes('popup') ||
+        key.includes('sheet')
+      );
+    });
+  }
+
+  function showModal(el) {
+    if (!el) return false;
+    if (el.tagName === 'DIALOG' && typeof el.showModal === 'function') {
+      el.showModal();
+    }
+    el.classList.remove('hidden', 'hide', 'd-none', 'closed', 'is-hidden');
+    el.classList.add('show', 'open', 'active', 'visible');
+    if (getComputedStyle(el).display === 'none') {
+      el.style.display = 'flex';
+    }
+    el.style.opacity = '1';
+    el.style.visibility = 'visible';
+    el.style.zIndex = '9999';
+    return true;
+  }
+
+  function bindTaskListClick() {
+    const list = document.getElementById('task-list');
+    if (!list || list.dataset.clickFixBound === '1') return;
+    list.dataset.clickFixBound = '1';
+
+    list.addEventListener('click', (e) => {
+      const card = e.target.closest('.task-card');
+      if (!card) return;
+
+      const title = (card.querySelector('strong, h1, h2, h3, h4, .task-title')?.textContent || '任务详情').trim();
+      const price = (card.querySelector('.task-price, .price')?.textContent || '').trim();
+      const metas = Array.from(card.querySelectorAll('.task-meta, p, span, div'))
+        .map((n) => (n.children.length === 0 ? n.textContent.trim() : ''))
+        .filter(Boolean);
+      const bodyText = Array.from(new Set(metas))
+        .filter((t) => t !== title && t !== price)
+        .join('\n');
+
+      const modal = findDetailModal();
+      if (modal) {
+        const tEl = modal.querySelector('h1, h2, h3, h4, .title, .modal-title, [data-detail-title]');
+        if (tEl) tEl.textContent = price ? `${title} · ${price}` : title;
+
+        const bEl = modal.querySelector('.content, .body, .desc, .description, .modal-body, p, [data-detail-body]');
+        if (bEl && bodyText) bEl.textContent = bodyText;
+
+        if (showModal(modal)) return;
+      }
+
+      document.getElementById('__temp_task_detail_overlay')?.remove();
+      const box = document.createElement('div');
+      box.id = '__temp_task_detail_overlay';
+      box.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;';
+      box.innerHTML = `
+        <div style="background:#1c1f2b;color:#fff;border:1px solid rgba(255,255,255,.15);border-radius:12px;max-width:460px;width:100%;padding:20px;box-sizing:border-box;font-family:sans-serif;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;">
+            <div style="font-size:18px;font-weight:700;">${title}</div>
+            <div style="color:#ffd166;font-weight:700;">${price}</div>
+          </div>
+          <pre style="white-space:pre-wrap;word-break:break-word;background:rgba(255,255,255,.06);padding:12px;border-radius:8px;font-size:13px;line-height:1.6;margin:0 0 16px 0;">${bodyText}</pre>
+          <button id="__close_temp_detail" style="width:100%;padding:10px;border:none;border-radius:8px;background:#f59e0b;color:#111;font-weight:700;cursor:pointer;">关闭</button>
+        </div>
+      `;
+      box.addEventListener('click', (ev) => {
+        if (ev.target === box || ev.target.id === '__close_temp_detail') box.remove();
+      });
+      document.body.appendChild(box);
+    }, true);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindTaskListClick);
+  } else {
+    bindTaskListClick();
+  }
+  const observer = new MutationObserver(bindTaskListClick);
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+})();
+</script>
 </body>
 </html>
