@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>坐标赏金 v2.9 - 范围围栏与地图选点版</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    window._AMapSecurityConfig = {
+      securityJsCode: "d665a6fe5a24f0b6c4deb14e3aee5f26"
+    };
+  </script>
+  <script src="https://webapi.amap.com/maps?v=2.0&key=fa17ffcb9ae65b6072c6f86bed52a6a6&plugin=AMap.Geocoder,AMap.PlaceSearch,AMap.Geolocation"></script>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --card: #171a21;
+      --card-2: #1e232d;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #f59e0b;
+      --accent-2: #d97706;
+      --green: #10b981;
+      --blue: #3b82f6;
+      --danger: #ef4444;
+      --border: #2a303c;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding-bottom: 48px;
+    }
+    .container { max-width: 720px; margin: 0 auto; padding: 14px; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; margin-bottom: 12px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; }
+    .brand h1 { font-size: 19px; margin: 0; font-weight: 700; }
+    .badge {
+      font-size: 11px; padding: 2px 8px; border-radius: 999px;
+      background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35);
+    }
+    .stats {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px;
+    }
+    .stat-box {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 10px; text-align: center;
+    }
+    .stat-val { font-size: 18px; font-weight: 700; color: #fbbf24; }
+    .stat-label { font-size: 12px; color: var(--muted); }
+    .tabs {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;
+    }
+    .tab-btn {
+      padding: 11px 12px; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); font-size: 14px; font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #111827; border-color: transparent;
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px; margin-bottom: 12px;
+    }
+    .row-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .btn {
+      border: 1px solid var(--border); background: var(--card-2); color: var(--text);
+      padding: 8px 12px; border-radius: 10px; font-size: 13px; font-weight: 600;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    }
+    .btn.primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #111827; border: none;
+    }
+    .btn.green { background: rgba(16, 185, 129, 0.16); color: #34d399; border-color: rgba(16, 185, 129, 0.35); }
+    .btn.blue { background: rgba(59, 130, 246, 0.16); color: #60a5fa; border-color: rgba(59, 130, 246, 0.35); }
+    .btn.active-mode { background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border-color: var(--green); }
+    label { display: block; font-size: 13px; color: #d1d5db; margin: 10px 0 5px; font-weight: 600; }
+    input, textarea, select {
+      width: 100%; padding: 10px 12px; border-radius: 10px;
+      border: 1px solid var(--border); background: #11141a; color: var(--text);
+      font-size: 14px; outline: none;
+    }
+    input:focus, textarea:focus, select:focus { border-color: var(--accent); }
+    textarea { min-height: 82px; resize: vertical; }
+    .coord-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .coord-live {
+      margin-top: 8px; padding: 8px 10px; border-radius: 10px;
+      background: #11141a; border: 1px dashed #374151;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; flex-wrap: wrap; font-size: 12px; color: #fbbf24;
+    }
+    .map-wrap {
+      margin-top: 10px; border-radius: 12px; overflow: hidden;
+      border: 1px solid var(--border); background: #101318;
+    }
+    #amap-picker { width: 100%; height: 240px; }
+    .map-tip {
+      padding: 7px 10px; font-size: 12px; color: var(--muted);
+      background: #12161e; border-top: 1px solid var(--border);
+      display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .radius-pills { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .pill {
+      padding: 8px; border-radius: 10px; border: 1px solid var(--border);
+      background: #11141a; color: var(--text); font-size: 13px; font-weight: 600;
+      cursor: pointer; text-align: center;
+    }
+    .pill.active {
+      background: rgba(245, 158, 11, 0.2); border-color: var(--accent); color: #fbbf24;
+    }
+    .task-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px; margin-bottom: 10px;
+    }
+    .task-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .task-price { font-size: 18px; font-weight: 800; color: #fbbf24; white-space: nowrap; }
+    .task-meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .task-desc { margin: 8px 0; font-size: 14px; color: #e5e7eb; white-space: pre-wrap; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .status-msg { font-size: 12px; margin-top: 6px; color: #93c5fd; min-height: 18px; }
+    .photos-preview { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .photos-preview img {
+      width: 72px; height: 72px; object-fit: cover; border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    .hidden { display: none; }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.7);
+      display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 999;
+    }
+    .modal-box {
+      width: 100%; max-width: 380px; background: var(--card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 16px; text-align: center;
+    }
+    .modal-box p { margin: 0 0 14px; font-size: 14px; word-break: break-word; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="topbar">
+      <div class="brand">
+        <h1>📍 坐标赏金</h1>
+        <span class="badge">v2.9 地图放针版</span>
+      </div>
+      <span id="geo-status" class="muted">定位初始化中...</span>
+    </div>
+
+    <div class="stats">
+      <div class="stat-box">
+        <div id="stat-visible" class="stat-val">0</div>
+        <div class="stat-label">范围内可见</div>
+      </div>
+      <div class="stat-box">
+        <div id="stat-open" class="stat-val">0</div>
+        <div class="stat-label">当前可抢单</div>
+      </div>
+      <div class="stat-box">
+        <div id="stat-pool" class="stat-val">¥0</div>
+        <div class="stat-label">全网托管池</div>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button id="tab-hall" class="tab-btn active" onclick="switchTab('hall')">赏金大厅</button>
+      <button id="tab-post" class="tab-btn" onclick="switchTab('post')">+ 发布新坐标悬赏</button>
+    </div>
+
+    <!-- 赏金大厅 -->
+    <div id="view-hall">
+      <div class="card">
+        <div id="filter-banner" class="muted">范围过滤已开启 · 仅显示设定公里数范围内的任务</div>
+        <div class="row-actions">
+          <button id="btn-mode-near" class="btn active-mode" onclick="setViewMode('near')">🎯 仅看范围内任务</button>
+          <button id="btn-mode-all" class="btn" onclick="setViewMode('all')">🌐 查看全部(测试)</button>
+          <button class="btn blue" onclick="refreshCurrentLocation()">📍 重新定位</button>
+          <button class="btn" onclick="loadTasks()">🔄 刷新</button>
+        </div>
+      </div>
+      <div id="task-list"></div>
+    </div>
+
+    <!-- 发布悬赏 -->
+    <div id="view-post" class="hidden">
+      <div class="card">
+        <label for="task-title">悬赏标题 *</label>
+        <input id="task-title" placeholder="例如：拍摄广场喷泉与周边街景" />
+
+        <div class="coord-grid">
+          <div>
+            <label for="task-price">托管赏金 (元) *</label>
+            <input id="task-price" type="number" min="1" step="1" value="20" />
+          </div>
+          <div>
+            <label for="task-category">任务类型</label>
+            <select id="task-category">
+              <option value="原相机实拍">原相机实拍</option>
+              <option value="同城跑腿">同城跑腿</option>
+              <option value="现场核验">现场核验</option>
+            </select>
+          </div>
+        </div>
+
+        <label for="task-location">目标地点名称 *（输入地名自动定位，或直接在下方地图放图针）</label>
+        <div style="display:flex; gap:8px;">
+          <input id="task-location" placeholder="输入地址/地标，如：郑州市紫荆山路华林新时代广场" oninput="onAddressInput()" />
+          <button type="button" class="btn blue" style="white-space:nowrap;" onclick="geocodeAddressNow()">🔍 定位</button>
+        </div>
+        <div id="amap-status" class="status-msg">支持输入地名自动解析，也可点击/拖动下方地图图针定坐标。</div>
+
+        <div class="coord-grid">
+          <div>
+            <label for="task-lat">纬度 (lat) *</label>
+            <input id="task-lat" type="number" step="0.000001" placeholder="例如 22.308700" oninput="onManualCoordChange()" />
+          </div>
+          <div>
+            <label for="task-lng">经度 (lng) *</label>
+            <input id="task-lng" type="number" step="0.000001" placeholder="例如 114.226400" oninput="onManualCoordChange()" />
+          </div>
+        </div>
+
+        <div class="coord-live">
+          <span id="coord-readout">当前锁定坐标：未设定</span>
+          <button type="button" class="btn green" style="padding:5px 9px; font-size:12px;" onclick="fillMyCoordToForm()">📍 用我当前位置</button>
+        </div>
+
+        <div class="map-wrap">
+          <div id="amap-picker"></div>
+          <div class="map-tip">
+            <span>📌 点击地图放图针 / 拖动图针可微调位置</span>
+            <span id="circle-radius-label">围栏圈：3 km</span>
+          </div>
+        </div>
+
+        <label>可见与接单范围 (公里 km) *</label>
+        <div class="radius-pills">
+          <button type="button" class="pill" data-r="1" onclick="selectRadius(1)">1 公里</button>
+          <button type="button" class="pill active" data-r="3" onclick="selectRadius(3)">3 公里</button>
+          <button type="button" class="pill" data-r="5" onclick="selectRadius(5)">5 公里</button>
+          <button type="button" class="pill" data-r="10" onclick="selectRadius(10)">10 公里</button>
+        </div>
+
+        <label for="task-desc">验收标准与具体要求 *</label>
+        <textarea id="task-desc" placeholder="写明需要拍摄的角度、数量或现场核验细节..."></textarea>
+
+        <div class="row-actions" style="margin-top:14px;">
+          <button id="btn-publish" type="button" class="btn primary" style="width:100%; justify-content:center; padding:12px;" onclick="publishTask()">
+            立即发布到云端大厅
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 简易提示框 -->
+  <div id="alert-modal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <p id="alert-text"></p>
+      <button class="btn primary" style="padding:8px 24px;" onclick="closeAlert()">确定</button>
+    </div>
+  </div>
+
+  <script>
+    // 请按需替换为你的 Supabase 项目 URL 与 anon key
+    const SUPABASE_URL = window.SUPABASE_URL || "https://yvlfcmuwxribhdzhytwc.supabase.co";
+    const SUPABASE_ANON_KEY = window.SUPABASE_ANON_KEY || "";
+
+    let supabaseClient = null;
+    if (SUPABASE_URL && SUPABASE_ANON_KEY && window.supabase) {
+      supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    }
+
+    let currentCoord = { lat: 22.3087, lng: 114.2264 };
+    let viewMode = "near";
+    let selectedRadius = 3;
+    let allTasks = [];
+    let geocodeTimer = null;
+
+    // 高德地图实例
+    let amapInstance = null;
+    let amapMarker = null;
+    let amapCircle = null;
+    let geocoder = null;
+    let amapReady = false;
+
+    function showAlert(msg) {
+      document.getElementById("alert-text").textContent = msg;
+      document.getElementById("alert-modal").classList.remove("hidden");
+    }
+    function closeAlert() {
+      document.getElementById("alert-modal").classList.add("hidden");
+    }
+
+    function switchTab(tab) {
+      const isHall = tab === "hall";
+      document.getElementById("tab-hall").classList.toggle("active", isHall);
+      document.getElementById("tab-post").classList.toggle("active", !isHall);
+      document.getElementById("view-hall").classList.toggle("hidden", !isHall);
+      document.getElementById("view-post").classList.toggle("hidden", isHall);
+      if (!isHall) {
+        initAmapIfNeeded();
+        setTimeout(() => {
+          if (amapInstance) amapInstance.resize();
+        }, 120);
+      }
+    }
+
+    function setViewMode(mode) {
+      viewMode = mode;
+      document.getElementById("btn-mode-near").classList.toggle("active-mode", mode === "near");
+      document.getElementById("btn-mode-all").classList.toggle("active-mode", mode === "all");
+      renderTasks();
+    }
+
+    function selectRadius(r) {
+      selectedRadius = Number(r);
+      document.querySelectorAll(".pill").forEach(el => {
+        el.classList.toggle("active", Number(el.dataset.r) === selectedRadius);
+      });
+      document.getElementById("circle-radius-label").textContent = `围栏圈：${selectedRadius} km`;
+      updateMapCircleRadius();
+    }
+
+    function updateCoordDisplay(lat, lng, sourceLabel = "") {
+      const latNum = Number(lat);
+      const lngNum = Number(lng);
+      const readout = document.getElementById("coord-readout");
+      if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) {
+        readout.textContent = "当前锁定坐标：未设定";
+        return;
+      }
+      const tag = sourceLabel ? `（${sourceLabel}）` : "";
+      readout.textContent = `当前锁定坐标：纬度 ${latNum.toFixed(6)}，经度 ${lngNum.toFixed(6)}${tag}`;
+    }
+
+    function setFormCoord(lat, lng, moveMap = true, sourceLabel = "") {
+      const latNum = Number(lat);
+      const lngNum = Number(lng);
+      if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) return;
+
+      document.getElementById("task-lat").value = latNum.toFixed(6);
+      document.getElementById("task-lng").value = lngNum.toFixed(6);
+      updateCoordDisplay(latNum, lngNum, sourceLabel);
+
+      if (moveMap && amapReady && amapInstance) {
+        const pos = [lngNum, latNum];
+        if (amapMarker) amapMarker.setPosition(pos);
+        if (amapCircle) amapCircle.setCenter(pos);
+        amapInstance.setCenter(pos);
+      }
+    }
+
+    function updateMapCircleRadius() {
+      if (amapCircle) {
+        amapCircle.setRadius(selectedRadius * 1000);
+      }
+    }
+
+    function initAmapIfNeeded() {
+      if (amapReady || !window.AMap) return;
+      try {
+        const initLat = parseFloat(document.getElementById("task-lat").value) || currentCoord.lat;
+        const initLng = parseFloat(document.getElementById("task-lng").value) || currentCoord.lng;
+        const center = [initLng, initLat];
+
+        amapInstance = new AMap.Map("amap-picker", {
+          zoom: 14,
+          center,
+          viewMode: "2D"
+        });
+
+        amapMarker = new AMap.Marker({
+          position: center,
+          draggable: true,
+          title: "任务目标点"
+        });
+        amapMarker.setMap(amapInstance);
+
+        amapCircle = new AMap.Circle({
+          center,
+          radius: selectedRadius * 1000,
+          strokeColor: "#f59e0b",
+          strokeWeight: 2,
+          strokeOpacity: 0.9,
+          fillColor: "#f59e0b",
+          fillOpacity: 0.14
+        });
+        amapCircle.setMap(amapInstance);
+
+        geocoder = new AMap.Geocoder({ city: "全国" });
+
+        // 点击地图放图针
+        amapInstance.on("click", (e) => {
+          const lng = e.lnglat.getLng();
+          const lat = e.lnglat.getLat();
+          setFormCoord(lat, lng, true, "地图放针");
+          reverseGeocode(lat, lng);
+        });
+
+        // 拖动图针更新坐标与地名
+        amapMarker.on("dragend", (e) => {
+          const lng = e.lnglat.getLng();
+          const lat = e.lnglat.getLat();
+          setFormCoord(lat, lng, false, "拖动图针");
+          reverseGeocode(lat, lng);
+        });
+
+        amapReady = true;
+        setFormCoord(initLat, initLng, true, "默认/当前");
+      } catch (err) {
+        document.getElementById("amap-status").textContent = "地图控件加载受限，仍可手动输入经纬度发布。";
+      }
+    }
+
+    function reverseGeocode(lat, lng) {
+      if (!geocoder) return;
+      geocoder.getAddress([lng, lat], (status, result) => {
+        if (status === "complete" && result.regeocode) {
+          const addr = result.regeocode.formattedAddress || "";
+          const locInput = document.getElementById("task-location");
+          if (addr) {
+            locInput.value = addr;
+            document.getElementById("amap-status").textContent = `已反查地点：${addr}`;
+          }
+        }
+      });
+    }
+
+    function onAddressInput() {
+      clearTimeout(geocodeTimer);
+      const val = document.getElementById("task-location").value.trim();
+      if (val.length < 2) return;
+      geocodeTimer = setTimeout(() => {
+        geocodeAddressNow(true);
+      }, 650);
+    }
+
+    function geocodeAddressNow(silent = false) {
+      const addr = document.getElementById("task-location").value.trim();
+      if (!addr) {
+        if (!silent) showAlert("请先输入目标地点名称");
+        return;
+      }
+      initAmapIfNeeded();
+      if (!geocoder) {
+        if (!silent) document.getElementById("amap-status").textContent = "地理编码服务未就绪，可直接点击地图放针或手动填经纬度。";
+        return;
+      }
+      document.getElementById("amap-status").textContent = "正在自动解析地点坐标...";
+      geocoder.getLocation(addr, (status, result) => {
+        if (status === "complete" && result.geocodes && result.geocodes.length > 0) {
+          const loc = result.geocodes[0].location;
+          setFormCoord(loc.lat, loc.lng, true, "地址自动定位");
+          document.getElementById("amap-status").textContent = `已自动更新坐标：${result.geocodes[0].formattedAddress || addr}`;
+        } else {
+          if (!silent) {
+            document.getElementById("amap-status").textContent = "未精准匹配该名称，可在地图上直接点选放图针。";
+          }
+        }
+      });
+    }
+
+    function onManualCoordChange() {
+      const lat = parseFloat(document.getElementById("task-lat").value);
+      const lng = parseFloat(document.getElementById("task-lng").value);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        setFormCoord(lat, lng, true, "手动坐标");
+      }
+    }
+
+    function fillMyCoordToForm() {
+      initAmapIfNeeded();
+      setFormCoord(currentCoord.lat, currentCoord.lng, true, "当前位置");
+      reverseGeocode(currentCoord.lat, currentCoord.lng);
+    }
+
+    function refreshCurrentLocation() {
+      const statusEl = document.getElementById("geo-status");
+      statusEl.textContent = "正在获取定位...";
+      if (!navigator.geolocation) {
+        statusEl.textContent = `坐标 (${currentCoord.lat.toFixed(4)}, ${currentCoord.lng.toFixed(4)})`;
+        renderTasks();
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          currentCoord = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          statusEl.textContent = `坐标 (${currentCoord.lat.toFixed(4)}, ${currentCoord.lng.toFixed(4)})`;
+          renderTasks();
+        },
+        () => {
+          statusEl.textContent = `坐标 (${currentCoord.lat.toFixed(4)}, ${currentCoord.lng.toFixed(4)})`;
+          renderTasks();
+        },
+        { enableHighAccuracy: true, timeout: 6000 }
+      );
+    }
+
+    function calcDistanceKm(lat1, lng1, lat2, lng2) {
+      if (![lat1, lng1, lat2, lng2].every(Number.isFinite)) return Infinity;
+      const R = 6371;
+      const dLat = ((lat2 - lat1) * Math.PI) / 180;
+      const dLng = ((lng2 - lng1) * Math.PI) / 180;
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos((lat1 * Math.PI) / 180) *
+          Math.cos((lat2 * Math.PI) / 180) *
+          Math.sin(dLng / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    async function loadTasks() {
+      if (!supabaseClient) {
+        renderStatsAndList([]);
+        return;
+      }
+      const { data, error } = await supabaseClient
+        .from("tasks")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        showAlert("读取任务失败：" + error.message);
+        return;
+      }
+      allTasks = data || [];
+      renderTasks();
+    }
+
+    function renderTasks() {
+      const openTasks = allTasks.filter(t => (t.status || "open") === "open");
+      const totalPool = openTasks.reduce((sum, t) => sum + (Number(t.price) || 0), 0);
+
+      const enriched = openTasks.map(t => {
+        const dist = calcDistanceKm(currentCoord.lat, currentCoord.lng, Number(t.lat), Number(t.lng));
+        const r = Number(t.radius) || 3;
+        return { ...t, _distKm: dist, _inRange: dist <= r };
+      });
+
+      const nearTasks = enriched.filter(t => t._inRange);
+      document.getElementById("stat-visible").textContent = String(nearTasks.length);
+      document.getElementById("stat-open").textContent = String(openTasks.length);
+      document.getElementById("stat-pool").textContent = `¥${totalPool}`;
+
+      document.getElementById("filter-banner").textContent =
+        viewMode === "near"
+          ? `范围过滤已开启 · 当前坐标 (${currentCoord.lat.toFixed(4)}, ${currentCoord.lng.toFixed(4)})，仅显示设定公里数范围内的任务`
+          : `当前为「查看全部(测试)」视角 · 共 ${openTasks.length} 条可抢单`;
+
+      const listToShow = viewMode === "near" ? nearTasks : enriched;
+      const container = document.getElementById("task-list");
+
+      if (!listToShow.length) {
+        container.innerHTML = `
+          <div class="card">
+            <div class="muted">
+              ${viewMode === "near"
+                ? "你当前位置不在任何任务的设定公里范围内，暂无可见悬赏。如需跨区测试可点击上方「🌐 查看全部(测试)」。"
+                : "目前云端暂无可抢单任务，点击「+ 发布新坐标悬赏」发布第一条吧。"}
+            </div>
+          </div>`;
+        return;
+      }
+
+      container.innerHTML = listToShow.map(t => {
+        const distText = Number.isFinite(t._distKm) ? `${t._distKm.toFixed(2)} km` : "未知距离";
+        return `
+          <div class="task-card">
+            <div class="task-top">
+              <div>
+                <strong>${escapeHtml(t.title || "坐标悬赏任务")}</strong>
+                <div class="task-meta">
+                  📍 ${escapeHtml(t.location || "未填地点")} · 围栏 ${Number(t.radius) || 3}km · 距你 ${distText} · ${escapeHtml(t.category || "原相机实拍")}
+                </div>
+                <div class="task-meta">坐标：(${Number(t.lat || 0).toFixed(4)}, ${Number(t.lng || 0).toFixed(4)})</div>
+              </div>
+              <div class="task-price">¥${Number(t.price) || 0}</div>
+            </div>
+            <div class="task-desc">${escapeHtml(t.description || "")}</div>
+          </div>`;
+      }).join("");
+    }
+
+    async function publishTask() {
+      const title = document.getElementById("task-title").value.trim();
+      const price = Number(document.getElementById("task-price").value);
+      const category = document.getElementById("task-category").value;
+      const location = document.getElementById("task-location").value.trim();
+      const lat = Number(document.getElementById("task-lat").value);
+      const lng = Number(document.getElementById("task-lng").value);
+      const description = document.getElementById("task-desc").value.trim();
+
+      if (!title) return showAlert("请填写悬赏标题");
+      if (!Number.isFinite(price) || price <= 0) return showAlert("请输入有效的托管赏金");
+      if (!location) return showAlert("请填写或通过地图选点确定目标地点名称");
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return showAlert("请先定位或放图针确定经纬度");
+      if (!description) return showAlert("请填写验收标准与具体要求");
+
+      if (!supabaseClient) {
+        return showAlert("尚未配置 Supabase anon key，请先在代码中填入 SUPABASE_ANON_KEY");
+      }
+
+      const btn = document.getElementById("btn-publish");
+      btn.disabled = true;
+      btn.textContent = "正在发布到云端...";
+
+      try {
+        const { error } = await supabaseClient.from("tasks").insert([{
+          title,
+          price,
+          category,
+          location,
+          radius: selectedRadius,
+          lat,
+          lng,
+          description,
+          status: "open"
+        }]);
+
+        if (error) {
+          showAlert("发布失败：" + error.message);
+        } else {
+          document.getElementById("task-title").value = "";
+          document.getElementById("task-desc").value = "";
+          await loadTasks();
+          switchTab("hall");
+          showAlert("悬赏已成功发布到云端大厅！");
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "立即发布到云端大厅";
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    // 初始化
+    refreshCurrentLocation();
+    loadTasks();
+  </script>
+</body>
+</html>
