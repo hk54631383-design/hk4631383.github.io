@@ -291,13 +291,21 @@
     let geocoder = null;
     let amapReady = false;
 
-    function showAlert(msg) {
-      document.getElementById("alert-text").textContent = msg;
-      document.getElementById("alert-modal").classList.remove("hidden");
+   function showAlert(msg) {
+    const modal = document.getElementById("alert-modal");
+    document.getElementById("alert-text").textContent = msg;
+    if (modal) {
+      modal.classList.remove("hidden");
+      modal.style.display = "flex";
     }
-    function closeAlert() {
-      document.getElementById("alert-modal").classList.add("hidden");
+  }
+  function closeAlert() {
+    const modal = document.getElementById("alert-modal");
+    if (modal) {
+      modal.classList.add("hidden");
+      modal.style.display = "none";
     }
+  } 
 
     function switchTab(tab) {
       const isHall = tab === "hall";
